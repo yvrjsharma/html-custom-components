@@ -1,0 +1,11 @@
+gradio>=6.0
+huggingface_hub
+
+# Additional dependencies for camera-control-3d:
+# torch
+# diffusers
+# transformers
+# accelerate
+# spaces
+# pillow
+# numpy
