@@ -9,16 +9,13 @@ class AutocompleteTextbox(gr.HTML):
         value="",
         label="Autocomplete Textbox",
         placeholder="Start typing...",
+        hf_token=None,
         **kwargs,
     ):
         html_template = """
 <div class="act-container">
     <div class="act-settings">
         <div class="act-settings-row">
-            <div class="act-field act-field-token">
-                <label class="act-label">HF Token</label>
-                <input type="password" class="act-token" placeholder="hf_..." />
-            </div>
             <div class="act-field act-field-model">
                 <label class="act-label">Model</label>
                 <select class="act-model">
@@ -70,7 +67,6 @@ class AutocompleteTextbox(gr.HTML):
     flex-direction: column;
     gap: 3px;
 }
-.act-field-token { flex: 1; min-width: 180px; }
 .act-field-model { min-width: 160px; }
 .act-label {
     font-size: 11px;
@@ -79,7 +75,7 @@ class AutocompleteTextbox(gr.HTML):
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
-.act-token, .act-model {
+.act-model {
     padding: 6px 10px;
     border: 1px solid var(--border-color-primary, #d1d5db);
     border-radius: 6px;
@@ -89,7 +85,7 @@ class AutocompleteTextbox(gr.HTML):
     outline: none;
     transition: border-color 0.15s;
 }
-.act-token:focus, .act-model:focus {
+.act-model:focus {
     border-color: #3b82f6;
     box-shadow: 0 0 0 2px rgba(59,130,246,0.12);
 }
@@ -197,7 +193,6 @@ class AutocompleteTextbox(gr.HTML):
     var backdrop = element.querySelector('.act-backdrop');
     var mirror = element.querySelector('.act-mirror');
     var ghost = element.querySelector('.act-ghost');
-    var tokenInput = element.querySelector('.act-token');
     var modelSelect = element.querySelector('.act-model');
     var status = element.querySelector('.act-status');
     var charcount = element.querySelector('.act-charcount');
@@ -260,11 +255,11 @@ class AutocompleteTextbox(gr.HTML):
     /* --- API call --- */
     function fetchSuggestion() {
         var text = textarea.value;
-        var token = tokenInput.value.trim();
+        var token = props.hf_token || '';
         var model = modelSelect.value;
 
         if (!token) {
-            setStatus('Enter HF token', '');
+            setStatus('No API token configured', '');
             return;
         }
         if (!text || text.length < 5) {
@@ -397,25 +392,15 @@ class AutocompleteTextbox(gr.HTML):
 
     /* --- Focus/blur --- */
     textarea.addEventListener('focus', function() {
-        if (textarea.value.length >= 5 && !currentSuggestion && tokenInput.value.trim()) {
+        if (textarea.value.length >= 5 && !currentSuggestion && props.hf_token) {
             if (debounceTimer) clearTimeout(debounceTimer);
             debounceTimer = setTimeout(fetchSuggestion, DEBOUNCE_MS);
         }
     });
 
-    /* --- Token input: show status --- */
-    tokenInput.addEventListener('input', function() {
-        if (tokenInput.value.trim()) {
-            setStatus('Token set', 'ready');
-        } else {
-            setStatus('Enter HF token', '');
-        }
-        clearSuggestion();
-    });
-
     /* --- Initial mirror update --- */
     updateMirror();
-    setStatus('Enter HF token to enable', '');
+    setStatus(props.hf_token ? 'Ready' : 'No API token configured', props.hf_token ? 'ready' : '');
 })();
 """
 
@@ -427,6 +412,7 @@ class AutocompleteTextbox(gr.HTML):
             js_on_load=js_on_load,
             apply_default_css=False,
             placeholder=placeholder,
+            hf_token=hf_token or "",
             container=False,
             padding=False,
             **kwargs,
@@ -437,11 +423,13 @@ class AutocompleteTextbox(gr.HTML):
 
 
 if __name__ == "__main__":
+    import os
+
     with gr.Blocks(title="Autocomplete Textbox Demo") as demo:
         gr.Markdown("# AI Autocomplete Textbox")
         gr.Markdown(
             "A textbox with AI-powered autocomplete suggestions (like Gmail Smart Compose). "
-            "Enter your HF token, pick a model, and start typing. "
+            "Pick a model and start typing. "
             "Press **Tab** to accept a suggestion, **Esc** to dismiss."
         )
 
@@ -449,6 +437,7 @@ if __name__ == "__main__":
             value="",
             label="",
             placeholder="Start typing here... suggestions will appear in gray after you pause.",
+            hf_token=os.environ.get("HF_TOKEN"),
         )
 
         with gr.Row():
@@ -461,4 +450,4 @@ if __name__ == "__main__":
         clear_btn.click(fn=lambda: "", outputs=editor)
         editor.change(fn=lambda x: x, inputs=editor, outputs=text_output)
 
-    demo.launch()
+    demo.launch(debug=True)

@@ -124,13 +124,13 @@ HTML_TEMPLATE = """
   {{#if value.img}}
     <img class="cv-img" src="{{value.img}}">
   {{else}}
-    <div class="cv-empty">
+    <div class="cv-empty cv-dropzone" data-action="upload">
       <svg class="cv-empty-icon" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.25">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 015.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 00-1.134-.175 2.31 2.31 0 01-1.64-1.055l-.822-1.316a2.192 2.192 0 00-1.736-1.039 48.774 48.774 0 00-5.232 0 2.192 2.192 0 00-1.736 1.039l-.821 1.316z" />
-        <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 11-9 0 4.5 4.5 0 019 0zM18.75 10.5h.008v.008h-.008V10.5z" />
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
       </svg>
-      <p class="cv-empty-title">No image loaded</p>
-      <p class="cv-empty-sub">Upload an image on the left, then hover here to see camera controls</p>
+      <p class="cv-empty-title">Drop an image here</p>
+      <p class="cv-empty-sub">or click to browse</p>
+      <input type="file" class="cv-file-input" accept="image/*" />
     </div>
   {{/if}}
   <div class="cv-hud">
@@ -191,6 +191,26 @@ CSS_TEMPLATE = """
 .cv-empty-sub {
   font-size: 13px; max-width: 230px; line-height: 1.65;
   color: rgba(255,255,255,0.25);
+}
+/* dropzone */
+.cv-dropzone {
+  cursor: pointer;
+  border: 2px dashed rgba(255,255,255,0.15);
+  border-radius: 12px;
+  padding: 40px 24px;
+  transition: border-color 0.2s, background 0.2s;
+}
+.cv-dropzone:hover, .cv-dropzone.cv-drag-over {
+  border-color: #f97316;
+  background: rgba(249,115,22,0.06);
+}
+.cv-dropzone.cv-drag-over .cv-empty-icon {
+  color: #f97316;
+}
+.cv-file-input {
+  position: absolute;
+  width: 0; height: 0;
+  opacity: 0; pointer-events: none;
 }
 /* HUD — fades in on hover via CSS, no JS needed */
 .cv-hud {
@@ -275,8 +295,47 @@ function shiftDist(d, dir) {
   const idx = DIST_STEPS.indexOf(snapDist(Number(d)));
   return DIST_STEPS[Math.max(0, Math.min(DIST_STEPS.length - 1, idx + dir))];
 }
+// --- Image upload (drag-drop + click-to-browse) ---
+function loadImageFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const v = Object.assign({}, props.value);
+    props.value = { ...v, img: e.target.result };
+  };
+  reader.readAsDataURL(file);
+}
+element.addEventListener('dragover', function(e) {
+  e.preventDefault();
+  const dz = element.querySelector('.cv-dropzone');
+  if (dz) dz.classList.add('cv-drag-over');
+});
+element.addEventListener('dragleave', function(e) {
+  const dz = element.querySelector('.cv-dropzone');
+  if (dz) dz.classList.remove('cv-drag-over');
+});
+element.addEventListener('drop', function(e) {
+  e.preventDefault();
+  const dz = element.querySelector('.cv-dropzone');
+  if (dz) dz.classList.remove('cv-drag-over');
+  if (e.dataTransfer && e.dataTransfer.files.length) {
+    loadImageFile(e.dataTransfer.files[0]);
+  }
+});
+element.addEventListener('change', function(e) {
+  if (e.target.classList.contains('cv-file-input')) {
+    loadImageFile(e.target.files[0]);
+  }
+});
 // Delegated click listener — attached once, survives template re-renders.
 element.addEventListener('click', function(e) {
+  // Handle dropzone click -> open file picker
+  const dz = e.target.closest('[data-action="upload"]');
+  if (dz) {
+    const fi = element.querySelector('.cv-file-input');
+    if (fi) fi.click();
+    return;
+  }
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const v    = Object.assign({}, props.value);
@@ -497,6 +556,13 @@ def create_app():
                 "Image loaded — hover the viewer and click an arrow to generate",
             )
 
+        def _img_from_data_url(data_url):
+            """Decode a base64 data URL back to a PIL Image."""
+            if not data_url or not data_url.startswith("data:"):
+                return None
+            header, b64 = data_url.split(",", 1)
+            return Image.open(BytesIO(base64.b64decode(b64)))
+
         def on_camera_submit(
             current_view, src_img,
             seed_val, rand_seed, guidance, steps, h, w,
@@ -505,6 +571,10 @@ def create_app():
             try:
                 az, el, dist = _coerce_view(current_view)
                 prompt = build_camera_prompt(az, el, dist)
+
+                # If no image in gr.Image, try the data URL from the viewer dropzone
+                if src_img is None and isinstance(current_view, dict):
+                    src_img = _img_from_data_url(current_view.get("img", ""))
 
                 if src_img is None:
                     return current_view, prompt, "⚠  Upload an image first", gallery_imgs, gallery_imgs
